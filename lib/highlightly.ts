@@ -40,9 +40,17 @@ async function get(path: string): Promise<any | null> {
 }
 
 export async function fetchMatchesRaw(date: string): Promise<any | null> {
+  // -> { data: [ {match}, ... ], plan, pagination }
   return get(`/matches?date=${encodeURIComponent(date)}`);
 }
 
 export async function fetchMatchRaw(id: string): Promise<any | null> {
-  return get(`/matches/${encodeURIComponent(id)}`);
+  // The detail endpoint returns an ARRAY [ {match} ] (seen as {"0": {...}}).
+  // Unwrap to the single match object so normalizeMatch gets the right shape.
+  const raw = await get(`/matches/${encodeURIComponent(id)}`);
+  if (!raw) return null;
+  if (Array.isArray(raw)) return raw[0] ?? null;
+  if (raw["0"]) return raw["0"];
+  if (Array.isArray(raw?.data)) return raw.data[0] ?? null;
+  return raw;
 }
