@@ -10,8 +10,21 @@ Win probability and momentum are your DERIVED reasoning over the scorecard and a
 predictions provided — NOT a betting model. Be confident but grounded in the numbers.
 Always respond as a single JSON object, no prose outside it.`;
 
+// Data-provenance note. The free data tier has NO ball-by-ball feed; the player
+// batting/bowling figures may be recent tournament form rather than this single
+// innings. The innings SCORE, OVERS, TARGET and STATUS are the definitive live
+// state — anchor win%/momentum on those, and never present a season aggregate as
+// a this-innings number.
+const DATA_NOTE = `Note on data: this is aggregate scorecard data, not ball-by-ball.
+The "score", "overs", "target" and "status" fields are the definitive live state — base
+win% and momentum on them. Player "batting"/"bowling" figures may reflect recent tournament
+form rather than this single innings, so do NOT describe them as this-innings scores; use them
+only as a read on player quality/form.`;
+
 export function insightUserPrompt(m: MatchState): string {
-  return `Analyze this match state and return JSON with exactly these keys:
+  return `${DATA_NOTE}
+
+Analyze this match state and return JSON with exactly these keys:
 winTeam (string), winPercent (number 0-100), momentum (one sentence),
 keyInsight (1-2 sentences), comparison (a context-adjusted player/matchup read relevant now),
 milestone (nearest meaningful milestone in reach and how close),
@@ -31,10 +44,56 @@ No markdown, no bullet points — just a tight, confident answer.`;
 }
 
 export function askUserPrompt(m: MatchState, question: string): string {
-  return `Match state:
+  return `${DATA_NOTE}
+
+Match state:
 ${JSON.stringify(m, null, 2)}
 
 Fan's question: ${question}`;
+}
+
+// ---- Player comparison (step 7) --------------------------------------------
+
+export function compareSystemPrompt(): string {
+  return `You are CricketIQ, a sharp cricket analyst. Compare two players in the
+CONTEXT of the given match — match situation, role, and form — NOT just raw averages.
+Give a clear verdict on who matters more right now and why, in 2-4 plain-English
+sentences. Be specific with names and numbers. No markdown, no bullet points.
+Remember: figures may be tournament form, not this-innings scores.`;
+}
+
+export function compareUserPrompt(
+  m: MatchState,
+  a: string,
+  b: string,
+): string {
+  return `${DATA_NOTE}
+
+Match state:
+${JSON.stringify(m, null, 2)}
+
+Compare these two players in this match context: "${a}" vs "${b}".
+Who has the bigger influence on the outcome right now, and why?`;
+}
+
+export function heuristicCompare(m: MatchState, a: string, b: string): string {
+  const find = (name: string) => {
+    const bat = m.batting.find((x) => x.name === name);
+    const bowl = m.bowling.find((x) => x.name === name);
+    return { bat, bowl };
+  };
+  const pa = find(a);
+  const pb = find(b);
+  const line = (name: string, p: ReturnType<typeof find>) =>
+    p.bat
+      ? `${name} (${p.bat.runs} runs${p.bat.balls ? `, ${p.bat.balls} inns/balls` : ""})`
+      : p.bowl
+        ? `${name} (${p.bowl.wickets} wkts, ${p.bowl.runs} runs)`
+        : name;
+  const aScore = (pa.bat?.runs ?? 0) + (pa.bowl?.wickets ?? 0) * 20;
+  const bScore = (pb.bat?.runs ?? 0) + (pb.bowl?.wickets ?? 0) * 20;
+  const edge = aScore >= bScore ? a : b;
+  return `${line(a, pa)} vs ${line(b, pb)}. On the figures available, ${edge} looks the more influential right now in this ${m.status.toLowerCase()} situation. (Add a GROQ_API_KEY for a fuller, context-adjusted verdict.)`;
 }
 
 // ---- Heuristic fallback (no LLM) -------------------------------------------

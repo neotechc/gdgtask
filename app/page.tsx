@@ -93,6 +93,15 @@ export default function Page() {
 
       {match && <ScorecardStrip match={match} />}
 
+      {match && <MilestoneTracker match={match} />}
+
+      {match && (
+        <section className="mt-8">
+          <SectionLabel>Player comparison</SectionLabel>
+          <PlayerComparison match={match} />
+        </section>
+      )}
+
       <section className="mt-8">
         <SectionLabel>Ask CricketIQ</SectionLabel>
         <AskBox match={match} />
@@ -486,6 +495,164 @@ function AskBox({ match }: { match: MatchState | null }) {
             </div>
           ) : (
             <p className="text-sm leading-relaxed text-white/90">{answer}</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---- Milestone tracker (step 6) --------------------------------------- */
+
+function MilestoneTracker({ match }: { match: MatchState }) {
+  // Deterministic milestones in reach, derived from the scorecard (NOT per-ball).
+  const items: { who: string; text: string; pct: number }[] = [];
+
+  for (const b of match.batting.slice(0, 3)) {
+    if (b.runs <= 0) continue;
+    const next = b.runs < 50 ? 50 : b.runs < 100 ? 100 : 150;
+    const prev = next - 50;
+    items.push({
+      who: b.name,
+      text: `${next - b.runs} from ${next}`,
+      pct: Math.min(100, Math.round(((b.runs - prev) / 50) * 100)),
+    });
+  }
+
+  for (const s of match.score) {
+    if (s.runs <= 0) continue;
+    const next = Math.ceil((s.runs + 1) / 50) * 50;
+    items.push({
+      who: s.inning,
+      text: `${next - s.runs} to ${next}`,
+      pct: Math.round(((s.runs % 50) / 50) * 100),
+    });
+  }
+
+  if (!items.length) return null;
+
+  return (
+    <section className="mt-6 rounded-2xl border border-edge bg-panel p-5">
+      <SectionLabel>Milestones in reach</SectionLabel>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {items.slice(0, 6).map((m, i) => (
+          <div
+            key={`${m.who}-${i}`}
+            style={{ animationDelay: `${i * 60}ms` }}
+            className="animate-fade-up rounded-xl border border-edge bg-panel2 p-3"
+          >
+            <div className="flex items-baseline justify-between">
+              <span className="truncate text-sm font-semibold text-white">
+                {m.who}
+              </span>
+              <span className="font-mono text-xs text-accent">{m.text}</span>
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-base">
+              <div
+                className="h-full rounded-full bg-accent transition-[width] duration-1000 ease-out"
+                style={{ width: `${m.pct}%` }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ---- Player comparison (step 7) --------------------------------------- */
+
+function PlayerComparison({ match }: { match: MatchState }) {
+  const players = Array.from(
+    new Set([
+      ...match.batting.map((b) => b.name),
+      ...match.bowling.map((b) => b.name),
+    ]),
+  ).filter(Boolean);
+
+  const [a, setA] = useState("");
+  const [b, setB] = useState("");
+  const [verdict, setVerdict] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  // Seed sensible defaults whenever the match (and its player list) changes.
+  useEffect(() => {
+    setA(players[0] ?? "");
+    setB(players[1] ?? "");
+    setVerdict("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match.id]);
+
+  async function compare() {
+    if (!a || !b || a === b) return;
+    setLoading(true);
+    setVerdict("");
+    try {
+      const res = await fetch("/api/compare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ match, playerA: a, playerB: b }),
+      });
+      const data = await res.json();
+      setVerdict(data.verdict ?? "No verdict.");
+    } catch {
+      setVerdict("Something went wrong. Try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (players.length < 2) {
+    return (
+      <div className="rounded-2xl border border-edge bg-panel p-5 text-sm text-muted">
+        Not enough player data for this match to compare.
+      </div>
+    );
+  }
+
+  const selectCls =
+    "flex-1 rounded-lg border border-edge bg-base px-3 py-2.5 text-sm outline-none focus:border-accent";
+
+  return (
+    <div className="rounded-2xl border border-edge bg-panel p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <select value={a} onChange={(e) => setA(e.target.value)} className={selectCls}>
+          {players.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
+        <span className="text-center font-mono text-xs text-muted">vs</span>
+        <select value={b} onChange={(e) => setB(e.target.value)} className={selectCls}>
+          {players.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
+        <button
+          onClick={compare}
+          disabled={loading || a === b}
+          className="rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-base transition-opacity hover:opacity-90 disabled:opacity-40"
+        >
+          {loading ? "Analyzing…" : "Compare"}
+        </button>
+      </div>
+
+      {a === b && (
+        <p className="mt-2 text-xs text-muted">Pick two different players.</p>
+      )}
+
+      {(loading || verdict) && (
+        <div className="mt-4 border-l-2 border-accent bg-panel2/60 px-4 py-3">
+          {loading ? (
+            <div className="space-y-2">
+              <div className="skeleton h-3 w-3/4 rounded" />
+              <div className="skeleton h-3 w-2/3 rounded" />
+            </div>
+          ) : (
+            <p className="text-sm leading-relaxed text-white/90">{verdict}</p>
           )}
         </div>
       )}
